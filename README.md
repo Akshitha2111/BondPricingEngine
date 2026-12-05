@@ -32,13 +32,26 @@ Measured with `benchmarks/run_benchmark.py` (`seed=42`, `100,000` mixed fixed/ze
 
 ## Usage
 
+### One-Command Execution (Docker or Make)
+
 ```bash
+# Option A: Docker (builds and runs end-to-end on sample data, writing ./out)
+docker build -t bondengine:0.1.0 . && docker run --rm -v "$(pwd)/out:/app/out" bondengine:0.1.0
+
+# Option B: Makefile (Linux / macOS / WSL)
+make install && make run
+```
+
+### Local Windows PowerShell Commands
+
+```powershell
 # Run tests
-make test          # or: .venv\Scripts\python -m pytest -v
+.\.venv\Scripts\python -m pytest -v
 
-# Run end-to-end on sample data (< 2s)
-make run           # outputs out/results.csv, results.json, results.sha256, report.html
+# Run end-to-end on sample data (< 2s) -> outputs out/results.csv, results.json, results.sha256, report.html
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python -m bondengine.cli --bonds data\sample_bonds.csv --curve data\sample_curve.csv --holidays data\sample_holidays.csv --orders data\sample_orders.csv --target-supply 1250 --out-dir out
 
-# Run 100k-bond benchmark
-make bench         # outputs out/benchmark_results.json
+# Run 100k-bond benchmark -> outputs out/benchmark_results.json
+.\.venv\Scripts\python benchmarks\run_benchmark.py
 ```
