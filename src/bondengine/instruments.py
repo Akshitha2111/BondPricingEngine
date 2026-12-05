@@ -257,4 +257,56 @@ class AmortizingBond:
             object.__setattr__(self, "principal_repayments", converted)
 
 
-Bond = Union[FixedRateBond, ZeroCouponBond, AmortizingBond]
+@dataclass(frozen=True)
+class CallableBond:
+    """Fixed-rate callable bond with scheduled call dates and redemption prices."""
+
+    bond_id: str
+    face_value: Decimal
+    coupon_rate: Decimal
+    issue_date: date
+    maturity_date: date
+    call_schedule: tuple[tuple[date, Decimal], ...]
+    frequency: Frequency = Frequency.SEMI_ANNUAL
+    day_count: DayCountConvention = DayCountConvention.ACT_ACT_ICMA
+    business_day_convention: BusinessDayConvention = BusinessDayConvention.UNADJUSTED
+    eom_rule: bool = True
+    settlement_lag: int = 0
+    stub_type: StubType = StubType.SHORT_FIRST
+    first_coupon_date: date | None = None
+    penultimate_coupon_date: date | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "face_value", to_decimal(self.face_value, "face_value"))
+        object.__setattr__(self, "coupon_rate", to_decimal(self.coupon_rate, "coupon_rate"))
+        _validate_common_terms(
+            bond_id=self.bond_id,
+            face_value=self.face_value,
+            coupon_rate=self.coupon_rate,
+            issue_date=self.issue_date,
+            maturity_date=self.maturity_date,
+            settlement_lag=self.settlement_lag,
+            first_coupon_date=self.first_coupon_date,
+            penultimate_coupon_date=self.penultimate_coupon_date,
+        )
+        if not self.call_schedule:
+            raise ValidationError("CallableBond requires a non-empty call_schedule")
+        normalized_calls: list[tuple[date, Decimal]] = []
+        prev_date: date | None = None
+        for idx, (c_date, c_price) in enumerate(self.call_schedule):
+            if not (self.issue_date < c_date < self.maturity_date):
+                raise ValidationError(
+                    f"call_schedule[{idx}] date ({c_date}) must lie strictly between "
+                    f"issue_date ({self.issue_date}) and maturity_date ({self.maturity_date})"
+                )
+            if prev_date is not None and c_date <= prev_date:
+                raise ValidationError("call_schedule dates must be strictly increasing")
+            c_dec = to_decimal(c_price, f"call_schedule[{idx}].price")
+            if c_dec <= Decimal("0"):
+                raise ValidationError(f"call_schedule[{idx}] price must be positive, got {c_dec}")
+            normalized_calls.append((c_date, c_dec))
+            prev_date = c_date
+        object.__setattr__(self, "call_schedule", tuple(normalized_calls))
+
+
+Bond = Union[FixedRateBond, ZeroCouponBond, AmortizingBond, CallableBond]

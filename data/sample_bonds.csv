@@ -1,0 +1,9 @@
+bond_id,bond_type,face_value,coupon_rate,issue_date,maturity_date,frequency,day_count,business_day_convention,eom_rule,settlement_lag,stub_type,first_coupon_date,penultimate_coupon_date,principal_repayments,ytm,market_price,is_clean
+UST_5Y_FIX,fixed_rate,1000,0.0500,2024-01-15,2029-01-15,2,ACT/ACT ICMA,following,true,1,short_first,,,,0.0520,,true
+CORP_30_360,fixed_rate,1000,0.0625,2023-06-30,2028-06-30,2,30/360 Bond Basis,modified_following,true,2,short_first,,,,0.0580,,true
+EURO_LONG_STUB,fixed_rate,1000,0.0475,2024-03-01,2030-07-15,2,30E/360,following,false,0,long_first,,,,,978.50,true
+QUARTERLY_ACT360,fixed_rate,1000,0.0550,2024-02-29,2027-02-28,4,ACT/360,modified_following,true,1,short_first,,,,0.0540,,true
+ZCB_10Y,zero_coupon,1000,0,2024-01-15,2034-01-15,2,ACT/ACT ISDA,unadjusted,true,1,short_first,,,,0.0560,,true
+AMORT_4Y_EQ,amortizing,1000,0.0650,2024-01-15,2028-01-15,1,ACT/365F,following,true,0,short_first,,,,0.0610,,true
+AMORT_CUSTOM,amortizing,1000,0.0600,2024-01-15,2027-01-15,1,30/360 Bond Basis,unadjusted,true,0,short_first,,,200;300;500,,805.00,true
+MONTHLY_SHORT_LAST,fixed_rate,1000,0.0480,2024-05-15,2026-08-01,12,ACT/365F,modified_following,false,0,short_last,,,,0.0495,,true

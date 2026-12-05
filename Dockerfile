@@ -16,6 +16,4 @@ COPY tests ./tests
 COPY data ./data
 COPY benchmarks ./benchmarks
 
-RUN pip install --no-cache-dir --no-deps -e .
-
-CMD ["python", "-m", "pytest"]
+CMD ["python", "-m", "bondengine.cli", "--bonds", "data/sample_bonds.csv", "--curve", "data/sample_curve.csv", "--holidays", "data/sample_holidays.csv", "--orders", "data/sample_orders.csv", "--target-supply", "1250", "--out-dir", "out"]

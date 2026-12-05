@@ -20,7 +20,6 @@ venv:
 
 install: venv
 	$(PIP) install --no-deps -r requirements.txt -r requirements-dev.txt
-	$(PIP) install --no-deps -e .
 
 test:
 	PYTHONPATH=src $(PYTEST)
@@ -29,7 +28,7 @@ bench:
 	PYTHONPATH=src $(PY) benchmarks/run_benchmark.py
 
 run:
-	PYTHONPATH=src $(PY) -m bondengine.cli --bonds data/sample_bonds.csv --curve data/sample_curve.csv --holidays data/sample_holidays.csv --orders data/sample_orders.csv --out-dir out
+	PYTHONPATH=src $(PY) -m bondengine.cli --bonds data/sample_bonds.csv --curve data/sample_curve.csv --holidays data/sample_holidays.csv --orders data/sample_orders.csv --target-supply 1250 --out-dir out
 
 docker-build:
 	docker build -t bondengine:0.1.0 .

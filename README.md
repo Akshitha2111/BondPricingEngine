@@ -1,27 +1,44 @@
 # High-Precision Bond Pricing Engine
 
-Deterministic, high-throughput fixed-income pricing, risk, yield-curve, and demand-elasticity engine built in Python 3.12.
+Deterministic, high-throughput fixed-income pricing, risk analytics, zero-curve Z-spread, and demand-elasticity engine built in Python 3.12.
 
-## Project Status
+## Architecture & Scope
 
-- **Phase 1 (Current):** Repository structure, pinned Python 3.12 environment, `Dockerfile`, `Makefile`, documentation scaffolds, and smoke tests.
-- **Upcoming Phases:**
-  - Phase 2: Day counts, holiday calendars, instruments, backward schedules.
-  - Phase 3: `Decimal` reference pricing, `float64` fast path, YTM solver.
-  - Phase 4: Risk analytics, zero-curve interpolation, Z-spread, demand elasticity.
-  - Phase 5: NumPy vectorized batch engine, multiprocessing, 100k-bond benchmarks.
-  - Phase 6: CLI, static HTML report, determinism hashing, Hypothesis hardening.
-
-## Quick Start (Current Phase)
-
-```bash
-python -m venv .venv
-# Linux/macOS: .venv/bin/pip install --no-deps -r requirements.txt -r requirements-dev.txt
-# Windows:     .venv\Scripts\pip install --no-deps -r requirements.txt -r requirements-dev.txt
-.venv\Scripts\python -m pytest
-```
+- **Instruments ([instruments.py](src/bondengine/instruments.py)):** `FixedRateBond`, `ZeroCouponBond`, `AmortizingBond` (principal repayments strictly summing to face value), and `CallableBond` (`yield_to_call` / `yield_to_worst`), with strict `ValidationError` checks.
+- **Day Counts & Calendars ([daycount.py](src/bondengine/daycount.py), [calendar.py](src/bondengine/calendar.py)):** `30/360 Bond Basis`, `30E/360`, `ACT/360`, `ACT/365F`, `ACT/ACT ISDA`, and `ACT/ACT ICMA` (regular periods plus short/long first/last stubs). Supports `unadjusted`, `following`, and `modified_following` adjustments and `T+k` settlement lags.
+- **Schedules ([schedule.py](src/bondengine/schedule.py)):** Backward generation from maturity (and forward for last stubs), `annual` / `semi-annual` / `quarterly` / `monthly` frequencies, End-of-Month (EOM) pinning without clamping drift, and short/long stubs.
+- **Pricing & YTM ([pricing.py](src/bondengine/pricing.py)):**
+  - **Decimal vs float64:** Reference path runs in 28-digit `Decimal` (`ROUND_HALF_EVEN`), quantizes `dirty_price` and `accrued_interest` to `1e-8`, and computes `clean_price = dirty_price - accrued_interest` so `dirty = clean + accrued` holds strictly. The `float64` scalar and NumPy batch fast paths agree within `< 1e-7` on 1,000-face bonds while enabling vectorized 100k-bond valuation.
+  - **YTM Solver:** Newton-Raphson with analytic derivative and bracketed bisection fallback (handling negative yields down toward `-frequency` and high yields).
+- **Risk, Curve & Z-Spread ([risk.py](src/bondengine/risk.py), [curve.py](src/bondengine/curve.py)):** Macaulay duration, modified duration, convexity, and DV01 verified against central finite differences. `ZeroCurve` validates sorted positive tenors, sane rate bounds (`[-0.20, 1.00]`), and stale-date limits, using **linear interpolation** on zero rates and **flat extrapolation** outside `[min_tenor, max_tenor]`.
+- **Batch & Multiprocessing ([batch.py](src/bondengine/batch.py)):** Packs heterogeneous schedules into padded `(N, M)` `float64` NumPy matrices and shards work deterministically across worker processes, guaranteeing identical SHA-256 hashes for `1` and `N` workers.
 
 ## Two Meanings of Price Elasticity
 
-1. **Financial price elasticity (yield sensitivity):** How strongly bond price responds to yield changes, quantified via Macaulay duration, modified duration, convexity, and DV01.
-2. **Economic price elasticity of demand:** How strongly investor quantity demanded responds to price changes ($Q = k P^{-e}$), estimated from order data via log-log OLS regression with standard error, $R^2$, and a seeded bootstrap confidence interval.
+1. **Financial price elasticity (yield sensitivity):** How strongly bond price responds to yield changes, measured via Macaulay duration, modified duration, convexity, and DV01.
+2. **Economic price elasticity of demand ([elasticity.py](src/bondengine/elasticity.py)):** How strongly investor demand responds to price, modeled under constant elasticity $Q = k P^{-e}$ via log-log OLS regression ($\ln Q = \ln k - e \ln P$) with standard error, $R^2$, and a seeded percentile bootstrap confidence interval (`random.Random(seed)`). Because unconstrained constant-elasticity revenue $R(P) = k P^{1-e}$ has no finite interior optimum for $e \ne 1$, a market-clearing price is reported only when an explicit `target_supply` is supported within observed prices.
+
+## Measured 100,000-Bond Benchmarks
+
+Measured with `benchmarks/run_benchmark.py` (`seed=42`, `100,000` mixed fixed/zero/amortizing bonds) on `Windows-11-10.0.26300-SP0`, Intel Core (`12` logical cores), `7.69 GB` RAM, `Python 3.12.0`, `NumPy 2.1.3`:
+
+| Stage / Mode | Elapsed (s) | Speedup vs Naive | Notes |
+| --- | ---: | ---: | --- |
+| Pre-packed kernel: Naive Python loop | 0.8769 | 1.00x | Dirty price only |
+| Pre-packed kernel: NumPy vectorized | 0.2580 | 3.40x | Price + 4 risk metrics; max diff `4.55e-13` |
+| End-to-end 100k: Naive scalar loop | 27.8111 | 1.00x | Full schedules + price + risk |
+| End-to-end 100k: NumPy batch (1 worker) | 13.2588 | 2.10x | Schedule packing dominates Python time |
+| End-to-end 100k: NumPy batch (8 workers) | 4.5398 | 6.13x | `22,027.5 bonds/s`; hash matches 1-worker |
+
+## Usage
+
+```bash
+# Run tests
+make test          # or: .venv\Scripts\python -m pytest -v
+
+# Run end-to-end on sample data (< 2s)
+make run           # outputs out/results.csv, results.json, results.sha256, report.html
+
+# Run 100k-bond benchmark
+make bench         # outputs out/benchmark_results.json
+```

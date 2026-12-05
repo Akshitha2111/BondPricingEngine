@@ -22,7 +22,7 @@ import math
 from bondengine.calendar import HolidayCalendar
 from bondengine.daycount import DayCountConvention, year_fraction_decimal
 from bondengine.errors import ConvergenceError, ValidationError
-from bondengine.instruments import Bond, ZeroCouponBond, to_decimal
+from bondengine.instruments import Bond, CallableBond, FixedRateBond, ZeroCouponBond, to_decimal
 from bondengine.schedule import CashFlowPeriod, CashFlowSchedule, generate_schedule
 
 DECIMAL_PREC = 28
@@ -461,4 +461,181 @@ def yield_to_maturity_decimal(
 
     raise ConvergenceError(
         f"Decimal YTM solver failed to converge in {max_iter} iterations for bond {bond.bond_id}"
+    )
+
+
+@dataclass(frozen=True)
+class YieldToWorstResult:
+    """Yield-to-maturity, per-call yields, and Yield-to-Worst workout summary."""
+
+    bond_id: str
+    settlement_date: date
+    ytm: float
+    call_yields: tuple[tuple[date, float], ...]
+    yield_to_worst: float
+    worst_workout_date: date
+    worst_workout_label: str
+
+
+def _build_call_workout_schedule(
+    bond: CallableBond,
+    call_date: date,
+    call_price: Decimal,
+    calendar: HolidayCalendar | None = None,
+) -> CashFlowSchedule:
+    """Truncate `bond`'s schedule at `call_date` with `call_price` redemption."""
+    cal = calendar if calendar is not None else HolidayCalendar()
+    full_sched = generate_schedule(bond, cal)
+    periods: list[CashFlowPeriod] = []
+
+    for period in full_sched.periods:
+        if period.accrual_end < call_date:
+            periods.append(
+                CashFlowPeriod(
+                    period_index=period.period_index,
+                    accrual_start=period.accrual_start,
+                    accrual_end=period.accrual_end,
+                    payment_date=period.payment_date,
+                    year_fraction=period.year_fraction,
+                    beginning_principal=period.beginning_principal,
+                    coupon_amount=period.coupon_amount,
+                    principal_amount=Decimal("0"),
+                    total_cash_flow=period.coupon_amount,
+                    is_stub=period.is_stub,
+                    stub_kind=period.stub_kind,
+                )
+            )
+        elif period.accrual_end == call_date:
+            periods.append(
+                CashFlowPeriod(
+                    period_index=period.period_index,
+                    accrual_start=period.accrual_start,
+                    accrual_end=period.accrual_end,
+                    payment_date=period.payment_date,
+                    year_fraction=period.year_fraction,
+                    beginning_principal=period.beginning_principal,
+                    coupon_amount=period.coupon_amount,
+                    principal_amount=call_price,
+                    total_cash_flow=period.coupon_amount + call_price,
+                    is_stub=period.is_stub,
+                    stub_kind=period.stub_kind,
+                )
+            )
+            break
+        else:
+            # Call falls inside this coupon period: pay accrued coupon + call_price on call_date
+            stub_dir = period.stub_kind if period.stub_kind is not None else "backward"
+            yf = year_fraction_decimal(
+                period.accrual_start,
+                call_date,
+                bond.day_count,
+                ref_start=period.accrual_start,
+                ref_end=period.accrual_end,
+                frequency=int(bond.frequency),
+                stub_direction=stub_dir,
+                eom_rule=bond.eom_rule,
+            )
+            cpn = period.beginning_principal * bond.coupon_rate * yf
+            pay_dt = cal.adjust(call_date, bond.business_day_convention)
+            periods.append(
+                CashFlowPeriod(
+                    period_index=period.period_index,
+                    accrual_start=period.accrual_start,
+                    accrual_end=call_date,
+                    payment_date=pay_dt,
+                    year_fraction=yf,
+                    beginning_principal=period.beginning_principal,
+                    coupon_amount=cpn,
+                    principal_amount=call_price,
+                    total_cash_flow=cpn + call_price,
+                    is_stub=True,
+                    stub_kind="short_last",
+                )
+            )
+            break
+
+    return CashFlowSchedule(bond_id=bond.bond_id, periods=tuple(periods))
+
+
+def yield_to_call(
+    bond: CallableBond,
+    settlement_date: date,
+    target_price: float,
+    call_date: date,
+    call_price: Decimal,
+    *,
+    is_clean: bool = True,
+    calendar: HolidayCalendar | None = None,
+) -> float:
+    """Compute yield-to-call for a specific future `(call_date, call_price)`."""
+    if settlement_date >= call_date:
+        raise ValidationError(
+            f"settlement_date ({settlement_date}) must be strictly before call_date ({call_date})"
+        )
+    call_sched = _build_call_workout_schedule(bond, call_date, call_price, calendar)
+    proxy = FixedRateBond(
+        bond_id=bond.bond_id,
+        face_value=bond.face_value,
+        coupon_rate=bond.coupon_rate,
+        issue_date=bond.issue_date,
+        maturity_date=call_date,
+        frequency=bond.frequency,
+        day_count=bond.day_count,
+        business_day_convention=bond.business_day_convention,
+        eom_rule=bond.eom_rule,
+        settlement_lag=bond.settlement_lag,
+    )
+    return yield_to_maturity_float(
+        proxy,
+        settlement_date,
+        target_price,
+        is_clean=is_clean,
+        schedule=call_sched,
+        calendar=calendar,
+    )
+
+
+def yield_to_worst(
+    bond: CallableBond,
+    settlement_date: date,
+    target_price: float,
+    *,
+    is_clean: bool = True,
+    calendar: HolidayCalendar | None = None,
+) -> YieldToWorstResult:
+    """Compute YTM, all active YTCs, and Yield-to-Worst = min(YTM, YTCs)."""
+    ytm = yield_to_maturity_float(
+        bond, settlement_date, target_price, is_clean=is_clean, calendar=calendar
+    )
+    best_y = ytm
+    best_date = bond.maturity_date
+    best_label = "maturity"
+
+    call_yields: list[tuple[date, float]] = []
+    for c_date, c_price in bond.call_schedule:
+        if c_date <= settlement_date:
+            continue
+        ytc = yield_to_call(
+            bond,
+            settlement_date,
+            target_price,
+            c_date,
+            c_price,
+            is_clean=is_clean,
+            calendar=calendar,
+        )
+        call_yields.append((c_date, ytc))
+        if ytc < best_y:
+            best_y = ytc
+            best_date = c_date
+            best_label = f"call@{c_date.isoformat()}"
+
+    return YieldToWorstResult(
+        bond_id=bond.bond_id,
+        settlement_date=settlement_date,
+        ytm=ytm,
+        call_yields=tuple(call_yields),
+        yield_to_worst=best_y,
+        worst_workout_date=best_date,
+        worst_workout_label=best_label,
     )

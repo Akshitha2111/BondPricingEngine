@@ -16,6 +16,7 @@ from bondengine.errors import ValidationError
 from bondengine.instruments import (
     AmortizingBond,
     Bond,
+    CallableBond,
     FixedRateBond,
     StubType,
     ZeroCouponBond,
@@ -113,7 +114,7 @@ def _generate_forward_grid(
         k += 1
 
 
-def _build_unadjusted_dates(bond: FixedRateBond | AmortizingBond) -> list[tuple[date, date, str | None]]:
+def _build_unadjusted_dates(bond: FixedRateBond | AmortizingBond | CallableBond) -> list[tuple[date, date, str | None]]:
     """Build list of (accrual_start, accrual_end, stub_kind) periods."""
     step_months = 12 // int(bond.frequency)
     issue = bond.issue_date
