@@ -1,1 +1,2 @@
-# Runtime dependencies (standard library only in Phases 1-4; NumPy added in Phase 5).
+# Exact pinned runtime dependencies (NumPy added in Phase 5 for batch fast path).
+numpy==2.1.3
