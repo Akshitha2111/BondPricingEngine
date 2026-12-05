@@ -1,10 +1,10 @@
 # Yubi Engineering Campus Challenge — Problem 1 Submission
 
 - **Problem:** High-Precision Bond Pricing Engine
-- **Name:** `<YOUR_NAME>`
-- **College & Roll Number:** `<YOUR_COLLEGE_AND_ROLL_NUMBER>`
-- **Repository Link:** `<YOUR_REPO_URL>`
-- **Commit SHA:** `<FINAL_COMMIT_SHA>`
+- **Name:** `Seelam Akshitha`
+- **College & Roll Number:** `VIT AP-Amaravati , 23BCE9656`
+- **Repository Link:** `https://github.com/Akshitha2111/BondPricingEngine`
+- **Commit SHA:** `004173f856471a6459adec369782dc62e80295b5`
 
 ## 1. Problem Definition
 Institutional bond desks require an engine that prices single bonds and large portfolios deterministically from term-sheet conventions, holiday calendars, zero curves, and investor demand orders. Outputs must include dirty/clean prices, accrued interest, yield-to-maturity (YTM), Z-spread, financial yield sensitivities (duration, convexity, DV01), and economic demand elasticity, while rejecting invalid or stale inputs loudly.
